@@ -1,7 +1,7 @@
 # 🍀 four-leaf-backend
 
 > **Four-Leaf** 프로젝트의 백엔드 서비스입니다.  
-> 사용자 인증, 데이터 관리, AI 서비스와의 연동을 담당하는 RESTful API 서버입니다.
+> 프런트엔드의 요청을 검증해 AI 서버(FastAPI)로 전달하고, AI 서버가 꺼져 있거나 준비 중일 때 사용자에게 보여 줄 안내 문구로 바꿔 주는 API 게이트웨이입니다.
 
 ---
 
@@ -22,17 +22,17 @@
 ## 🏛 아키텍처
 
 ```
-클라이언트 (Frontend / AI 서비스)
-      │
+Frontend (/chat, /advisor)
+      │  POST /api/v1/chat, /api/v1/advisor/ask
       ▼
-Nginx /api/ 경로 → Backend :8080
+Nginx /api/ → Backend :8080
+      │  Controller: 입력 검증 (빈 질문, 기간 1~124일)
+      │  AiService : RestClient (연결 10초, 응답 120초)
+      ▼
+AI 서버 :8000  POST /api/v1/tutor/chat, /api/v1/advisor/ask
       │
-      ├── REST API Layer  (Controller)
-      ├── Service Layer   (Business Logic)
-      ├── Repository Layer (Spring Data JPA)
-      │
-      ├── PostgreSQL :5432  (데이터 영속화)
-      └── Redis      :6379  (캐시 / 세션)
+      ├── Modal vLLM (답변 생성)
+      └── PostgreSQL chat_logs (학생 질문 기록, AI 서버가 저장)
 ```
 
 ### Docker 이미지 구조 (멀티스테이지)
@@ -59,14 +59,17 @@ four-leaf-backend/
 ├── src/
 │   ├── main/
 │   │   ├── java/com/fourleaf/backend/
-│   │   │   ├── BackendApplication.java    # 메인 클래스
-│   │   │   └── controller/
-│   │   │       └── HealthController.java  # GET /api/hello
+│   │   │   ├── BackendApplication.java      # 메인 클래스
+│   │   │   ├── config/AiClientConfig.java   # AI 서버 RestClient (주소·타임아웃)
+│   │   │   ├── controller/
+│   │   │   │   ├── ChatController.java      # POST /api/v1/chat
+│   │   │   │   ├── AdvisorController.java   # POST /api/v1/advisor/ask
+│   │   │   │   └── HealthController.java    # GET /api/hello
+│   │   │   ├── service/AiService.java       # AI 서버 호출, 오류를 안내 문구로 변환
+│   │   │   └── dto/                         # 요청·응답 (snake_case JSON)
 │   │   └── resources/
-│   │       └── application.yml            # dev / prod / test 프로파일
-│   └── test/
-│       └── java/com/fourleaf/backend/
-│           └── BackendApplicationTests.java  # 컨텍스트 로드 테스트
+│   │       └── application.yml              # dev / prod / test 프로파일, ai.service.url
+│   └── test/java/com/fourleaf/backend/      # 컨트롤러·서비스 테스트 (AI 서버는 Mock)
 ├── Dockerfile                # 프로덕션 (JRE21, non-root)
 ├── Dockerfile.dev            # 로컬 개발용
 └── pom.xml                   # Maven 의존성
@@ -115,7 +118,17 @@ CI 통과 (mvn verify)
 
 | Method | 경로 | 설명 |
 |--------|------|------|
+| `POST` | `/api/v1/chat` | AI 튜터. 요청 `message`, `session_id`(선택), `course_name`(선택) → 응답 `answer`, `sources`, `session_id`, `course_name`, `options`(AI가 되물을 때의 선택지) |
+| `POST` | `/api/v1/advisor/ask` | AI 어드바이저. 요청 `question`, `days`(선택, 1~124) → 응답 답변·질문 묶음·집계 |
 | `GET` | `/api/hello` | 기본 동작 확인 |
+
+AI 서버 응답 처리:
+
+| 상황 | 튜터 응답 | 어드바이저 응답 |
+|------|-----------|-----------------|
+| 빈 질문 | 400 + 안내 문구 | 400 + 안내 문구 |
+| AI 서버 503 (Modal GPU 켜지는 중) | 200 + "AI 모델을 준비하고 있어요…" | 503 + 안내 문구 |
+| 연결 실패·타임아웃 | 200 + "점검 중이거나 일시적인 장애…" | 503 + 안내 문구 |
 | `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
 
 ---
@@ -142,7 +155,14 @@ export JAVA_HOME=$(/usr/libexec/java_home -v 21)
 mvn verify
 
 # 개발 서버 실행 (dev 프로파일, PostgreSQL 별도 필요)
+# dev 프로파일의 DB 주소는 Docker용(db:5432)이므로 로컬에서는 덮어씁니다
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/fourleaf_dev
+# AI 서버를 로컬에서 띄웠다면(four-leaf-AI README 참고) localhost:8000으로 연결됩니다
 mvn spring-boot:run -Dspring-boot.run.profiles=dev
+
+# 확인
+curl -X POST localhost:8080/api/v1/chat -H "Content-Type: application/json" \
+  -d '{"message": "수강정정 기간 언제야?"}'
 ```
 
 ### Docker로 실행 (전체 스택)
@@ -163,7 +183,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 | `SPRING_DATASOURCE_URL` | `jdbc:postgresql://db:5432/fourleaf` |
 | `SPRING_DATASOURCE_USERNAME` | DB 유저명 |
 | `SPRING_DATASOURCE_PASSWORD` | DB 비밀번호 |
-| `JWT_SECRET` | JWT 서명 키 (32자 이상) |
+| `AI_SERVICE_URL` | AI 서버 주소 (기본 `http://localhost:8000`, Docker에서는 `http://ai:8000`) |
 
 ---
 
