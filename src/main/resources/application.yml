@@ -1,6 +1,10 @@
 spring:
   application:
     name: four-leaf-backend
+  mvc:
+    async:
+      # 답변 스트림(/api/v1/chat/stream)이 끝날 때까지 기다린다. 기본값(30초)이면 콜드 스타트 중에 끊긴다.
+      request-timeout: 180s
 
 server:
   port: 8080

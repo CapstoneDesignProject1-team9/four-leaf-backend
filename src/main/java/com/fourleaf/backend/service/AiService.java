@@ -1,5 +1,9 @@
 package com.fourleaf.backend.service;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -7,6 +11,8 @@ import com.fourleaf.backend.dto.AdvisorAskRequest;
 import com.fourleaf.backend.dto.AdvisorAskResponse;
 import com.fourleaf.backend.dto.ChatRequest;
 import com.fourleaf.backend.dto.ChatResponse;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -20,6 +26,8 @@ public class AiService {
 
     private static final Logger log = LoggerFactory.getLogger(AiService.class);
     static final String MODEL_WARMING_UP_MESSAGE = "AI 모델을 준비하고 있어요. 1~2분 후 다시 질문해 주세요.";
+    static final String AI_UNAVAILABLE_MESSAGE = "현재 AI 서비스 점검 중이거나 일시적인 장애가 발생했습니다. 잠시 후 다시 시도해주세요.";
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final RestClient aiRestClient;
 
     public AiService(RestClient aiRestClient) {
@@ -37,21 +45,10 @@ public class AiService {
                 request.message(), request.sessionId(), request.courseName());
 
         try {
-            Map<String, Object> aiRequestBody = new LinkedHashMap<>();
-            aiRequestBody.put("message", request.message());
-
-            if (request.sessionId() != null && !request.sessionId().isBlank()) {
-                aiRequestBody.put("session_id", request.sessionId());
-            }
-
-            if (request.courseName() != null && !request.courseName().isBlank()) {
-                aiRequestBody.put("course_name", request.courseName());
-            }
-
             ChatResponse response = aiRestClient.post()
                     .uri("/api/v1/tutor/chat")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(aiRequestBody)
+                    .body(tutorRequestBody(request))
                     .retrieve()
                     .body(ChatResponse.class);
 
@@ -68,7 +65,80 @@ public class AiService {
             return new ChatResponse(MODEL_WARMING_UP_MESSAGE);
         } catch (RestClientException e) {
             log.error("AI 서비스 호출 실패: {}", e.getMessage(), e);
-            return new ChatResponse("현재 AI 서비스 점검 중이거나 일시적인 장애가 발생했습니다. 잠시 후 다시 시도해주세요.");
+            return new ChatResponse(AI_UNAVAILABLE_MESSAGE);
+        }
+    }
+
+    /**
+     * AI 서버의 답변 스트림(NDJSON: delta/done/error 이벤트)을 받는 대로 그대로 흘려보냅니다.
+     * AI 서버가 오류 상태 코드를 돌려주면 같은 형식의 error 이벤트 한 줄로 바꿔 보냅니다.
+     *
+     * @param request 사용자 질문 DTO
+     * @param out     브라우저로 보낼 응답 스트림
+     */
+    public void streamChat(ChatRequest request, OutputStream out) {
+        log.info("AI 채팅 스트림 요청 전송: message='{}', sessionId='{}'", request.message(), request.sessionId());
+        try {
+            aiRestClient.post()
+                    .uri("/api/v1/tutor/chat/stream")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(tutorRequestBody(request))
+                    .exchange((req, res) -> {
+                        if (res.getStatusCode().value() == 503) {
+                            log.warn("AI 모델 준비 중(스트림)");
+                            writeError(out, MODEL_WARMING_UP_MESSAGE);
+                        } else if (res.getStatusCode().isError()) {
+                            log.error("AI 스트림 호출 실패: HTTP {}", res.getStatusCode().value());
+                            writeError(out, AI_UNAVAILABLE_MESSAGE);
+                        } else {
+                            relay(res.getBody(), out);
+                        }
+                        return null;
+                    });
+        } catch (RestClientException e) {
+            log.error("AI 스트림 호출 실패: {}", e.getMessage(), e);
+            writeError(out, AI_UNAVAILABLE_MESSAGE);
+        }
+    }
+
+    private static Map<String, Object> tutorRequestBody(ChatRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("message", request.message());
+        if (request.sessionId() != null && !request.sessionId().isBlank()) {
+            body.put("session_id", request.sessionId());
+        }
+        if (request.courseName() != null && !request.courseName().isBlank()) {
+            body.put("course_name", request.courseName());
+        }
+        return body;
+    }
+
+    /** 받은 만큼 바로 보낸다(flush). 모아 두면 스트리밍 효과가 사라진다. */
+    private static void relay(InputStream in, OutputStream out) throws IOException {
+        byte[] buffer = new byte[4096];
+        int read;
+        while ((read = in.read(buffer)) != -1) {
+            out.write(buffer, 0, read);
+            out.flush();
+        }
+    }
+
+    /** 스트림 error 이벤트 한 줄(NDJSON). */
+    public static String errorEvent(String detail) {
+        try {
+            return JSON.writeValueAsString(Map.of("type", "error", "detail", detail)) + "\n";
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void writeError(OutputStream out, String detail) {
+        try {
+            out.write(errorEvent(detail).getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (IOException e) {
+            // 브라우저가 이미 연결을 끊었으면 보낼 곳이 없다.
+            log.debug("오류 이벤트 전송 실패: {}", e.getMessage());
         }
     }
 
