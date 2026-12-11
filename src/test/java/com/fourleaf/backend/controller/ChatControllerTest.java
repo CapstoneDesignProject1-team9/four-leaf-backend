@@ -11,10 +11,20 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.given;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,5 +86,40 @@ class ChatControllerTest {
                         .content(objectMapper.writeValueAsString(emptyRequest)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.answer").value("질문 메시지를 입력해주세요."));
+    }
+
+    @Test
+    @DisplayName("스트림 API는 AI 서비스가 쓴 이벤트를 NDJSON으로 흘려보낸다")
+    void chatStream_success() throws Exception {
+        String done = "{\"type\":\"done\",\"answer\":\"답\"}\n";
+        willAnswer(invocation -> {
+            OutputStream out = invocation.getArgument(1);
+            out.write(done.getBytes(StandardCharsets.UTF_8));
+            return null;
+        }).given(aiService).streamChat(any(ChatRequest.class), any(OutputStream.class));
+
+        MvcResult started = mockMvc.perform(post("/api/v1/chat/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ChatRequest("질문", "s1"))))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Accel-Buffering", "no"))
+                .andExpect(content().string(done));
+    }
+
+    @Test
+    @DisplayName("스트림 API에 빈 질문을 보내면 400과 error 이벤트를 반환한다")
+    void chatStream_emptyMessage_badRequest() throws Exception {
+        MvcResult started = mockMvc.perform(post("/api/v1/chat/stream")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ChatRequest(" "))))
+                .andReturn();
+
+        mockMvc.perform(asyncDispatch(started))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(AiService.errorEvent("질문 메시지를 입력해주세요.")));
     }
 }

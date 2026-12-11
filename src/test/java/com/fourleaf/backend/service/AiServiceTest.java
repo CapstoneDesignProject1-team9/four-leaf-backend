@@ -2,6 +2,9 @@ package com.fourleaf.backend.service;
 
 import com.fourleaf.backend.dto.ChatRequest;
 import com.fourleaf.backend.dto.ChatResponse;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,5 +75,35 @@ class AiServiceTest {
     @DisplayName("options가 없는 응답은 빈 목록으로 채운다")
     void chat_withoutOptions_returnsEmptyList() {
         assertThat(new ChatResponse("답").options()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("스트림은 AI 서버가 보낸 이벤트를 그대로 전달한다")
+    void streamChat_relaysEvents() {
+        String events = "{\"type\":\"delta\",\"text\":\"수강신청은 \"}\n"
+                + "{\"type\":\"done\",\"answer\":\"수강신청은 2월입니다.\"}\n";
+        server.expect(requestTo("http://ai/api/v1/tutor/chat/stream"))
+                .andRespond(withSuccess(events, MediaType.parseMediaType("application/x-ndjson")));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        aiService.streamChat(new ChatRequest("수강신청 언제야?", "s1"), out);
+
+        assertThat(out.toString(StandardCharsets.UTF_8)).isEqualTo(events);
+        server.verify();
+    }
+
+    @Test
+    @DisplayName("스트림 중 AI 서비스가 503이면 모델 준비 중 error 이벤트를 보낸다")
+    void streamChat_modelWarmingUp_sendsErrorEvent() {
+        server.expect(requestTo("http://ai/api/v1/tutor/chat/stream"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        aiService.streamChat(new ChatRequest("질문"), out);
+
+        assertThat(out.toString(StandardCharsets.UTF_8))
+                .isEqualTo(AiService.errorEvent(AiService.MODEL_WARMING_UP_MESSAGE))
+                .contains("\"type\":\"error\"");
+        server.verify();
     }
 }
