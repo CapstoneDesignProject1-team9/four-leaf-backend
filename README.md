@@ -23,13 +23,13 @@
 
 ```
 Frontend (/chat, /advisor)
-      │  POST /api/v1/chat, /api/v1/advisor/ask
+      │  POST /api/v1/chat/stream (화면이 쓰는 경로), /api/v1/chat, /api/v1/advisor/ask
       ▼
 Nginx /api/ → Backend :8080
       │  Controller: 입력 검증 (빈 질문, 기간 1~124일)
       │  AiService : RestClient (연결 10초, 응답 120초)
       ▼
-AI 서버 :8000  POST /api/v1/tutor/chat, /api/v1/advisor/ask
+AI 서버 :8000  POST /api/v1/tutor/chat, /api/v1/tutor/chat/stream, /api/v1/advisor/ask
       │
       ├── Modal vLLM (답변 생성)
       └── PostgreSQL chat_logs (학생 질문 기록, AI 서버가 저장)
