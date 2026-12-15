@@ -119,6 +119,7 @@ CI 통과 (mvn verify)
 | Method | 경로 | 설명 |
 |--------|------|------|
 | `POST` | `/api/v1/chat` | AI 튜터. 요청 `message`, `session_id`(선택), `course_name`(선택) → 응답 `answer`, `sources`, `session_id`, `course_name`, `options`(AI가 되물을 때의 선택지) |
+| `POST` | `/api/v1/chat/stream` | AI 튜터 스트리밍. 요청은 `/api/v1/chat`과 같고, 응답은 생성되는 대로 흘러오는 NDJSON(`application/x-ndjson`)입니다. 한 줄에 이벤트 하나: `delta`(답변 조각), `done`(마지막 이벤트, 최종 `answer`·`sources`·`session_id`·`options`), `error`(실패 안내) |
 | `POST` | `/api/v1/advisor/ask` | AI 어드바이저. 요청 `question`, `days`(선택, 1~124) → 응답 답변·질문 묶음·집계 |
 | `GET` | `/api/hello` | 기본 동작 확인 |
 
