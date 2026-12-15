@@ -62,7 +62,7 @@ four-leaf-backend/
 │   │   │   ├── BackendApplication.java      # 메인 클래스
 │   │   │   ├── config/AiClientConfig.java   # AI 서버 RestClient (주소·타임아웃)
 │   │   │   ├── controller/
-│   │   │   │   ├── ChatController.java      # POST /api/v1/chat
+│   │   │   │   ├── ChatController.java      # POST /api/v1/chat, /api/v1/chat/stream
 │   │   │   │   ├── AdvisorController.java   # POST /api/v1/advisor/ask
 │   │   │   │   └── HealthController.java    # GET /api/hello
 │   │   │   ├── service/AiService.java       # AI 서버 호출, 오류를 안내 문구로 변환
