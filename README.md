@@ -124,6 +124,8 @@ CI 통과 (mvn verify)
 | `GET` | `/api/hello` | 기본 동작 확인 |
 | `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
 
+스트리밍(`/api/v1/chat/stream`)은 응답을 모아 두지 않고 받는 대로 바로 브라우저로 전달합니다(`X-Accel-Buffering: no`). 비동기 응답은 최대 180초까지 기다리며(`spring.mvc.async.request-timeout`), 기본값 30초이면 Modal 콜드 스타트 중에 끊기기 때문입니다. 아래 표의 실패 상황은 스트림에서는 HTTP 오류 대신 `error` 이벤트 한 줄로 전달됩니다(빈 질문만 400 + `error` 이벤트).
+
 AI 서버 응답 처리:
 
 | 상황 | 튜터 응답 | 어드바이저 응답 |
