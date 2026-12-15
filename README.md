@@ -122,6 +122,7 @@ CI 통과 (mvn verify)
 | `POST` | `/api/v1/chat/stream` | AI 튜터 스트리밍. 요청은 `/api/v1/chat`과 같고, 응답은 생성되는 대로 흘러오는 NDJSON(`application/x-ndjson`)입니다. 한 줄에 이벤트 하나: `delta`(답변 조각), `done`(마지막 이벤트, 최종 `answer`·`sources`·`session_id`·`options`), `error`(실패 안내) |
 | `POST` | `/api/v1/advisor/ask` | AI 어드바이저. 요청 `question`, `days`(선택, 1~124) → 응답 답변·질문 묶음·집계 |
 | `GET` | `/api/hello` | 기본 동작 확인 |
+| `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
 
 AI 서버 응답 처리:
 
@@ -130,7 +131,6 @@ AI 서버 응답 처리:
 | 빈 질문 | 400 + 안내 문구 | 400 + 안내 문구 |
 | AI 서버 503 (Modal GPU 켜지는 중) | 200 + "AI 모델을 준비하고 있어요…" | 503 + 안내 문구 |
 | 연결 실패·타임아웃 | 200 + "점검 중이거나 일시적인 장애…" | 503 + 안내 문구 |
-| `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
 
 ---
 
