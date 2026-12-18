@@ -5,7 +5,6 @@ import com.fourleaf.backend.dto.AdvisorAskResponse;
 import com.fourleaf.backend.service.AiService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,10 +12,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/advisor")
-@CrossOrigin(origins = "*")
 public class AdvisorController {
 
     static final int MAX_DAYS = 124;
+    /** AI 서버(AdvisorAskRequest.question)의 최대 길이와 같다. */
+    static final int MAX_QUESTION_LENGTH = 1000;
 
     private final AiService aiService;
 
@@ -35,6 +35,10 @@ public class AdvisorController {
     public ResponseEntity<AdvisorAskResponse> ask(@RequestBody(required = false) AdvisorAskRequest request) {
         if (request == null || request.question() == null || request.question().isBlank()) {
             return ResponseEntity.badRequest().body(AdvisorAskResponse.message("질문을 입력해주세요."));
+        }
+        if (request.question().length() > MAX_QUESTION_LENGTH) {
+            return ResponseEntity.badRequest()
+                    .body(AdvisorAskResponse.message("질문은 " + MAX_QUESTION_LENGTH + "자 이내로 입력해주세요."));
         }
         if (request.days() != null && (request.days() < 1 || request.days() > MAX_DAYS)) {
             return ResponseEntity.badRequest()

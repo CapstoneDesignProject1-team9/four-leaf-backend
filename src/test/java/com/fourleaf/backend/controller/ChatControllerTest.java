@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.willAnswer;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -121,5 +122,18 @@ class ChatControllerTest {
         mockMvc.perform(asyncDispatch(started))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().string(AiService.errorEvent("질문 메시지를 입력해주세요.")));
+    }
+
+    @Test
+    @DisplayName("너무 긴 질문은 AI 서버로 보내지 않고 400과 길이 안내를 반환한다")
+    void chat_tooLongMessage_badRequest() throws Exception {
+        ChatRequest request = new ChatRequest("가".repeat(ChatController.MAX_MESSAGE_LENGTH + 1));
+
+        mockMvc.perform(post("/api/v1/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.answer").value("질문은 2000자 이내로 입력해주세요."));
+        verifyNoInteractions(aiService);
     }
 }

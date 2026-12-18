@@ -120,4 +120,17 @@ class AdvisorControllerTest {
                 .andExpect(jsonPath("$.answer").value("학생 질문을 분석하지 못했습니다. 잠시 후 다시 시도해주세요."))
                 .andExpect(jsonPath("$.groups").isEmpty());
     }
+
+    @Test
+    @DisplayName("너무 긴 질문은 AI 서버로 보내지 않고 400과 길이 안내를 반환한다")
+    void ask_tooLongQuestion_badRequest() throws Exception {
+        String question = "가".repeat(AdvisorController.MAX_QUESTION_LENGTH + 1);
+        mockMvc.perform(post("/api/v1/advisor/ask")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new AdvisorAskRequest(question, null))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.answer").value("질문은 1000자 이내로 입력해주세요."));
+
+        then(aiService).should(never()).askAdvisor(any());
+    }
 }

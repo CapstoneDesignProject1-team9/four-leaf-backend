@@ -15,6 +15,9 @@ public class AiClientConfig {
     @Value("${ai.service.url}")
     private String aiServiceUrl;
 
+    @Value("${ai.service.timeout-seconds}")
+    private long timeoutSeconds;
+
     @Bean
     public RestClient aiRestClient() {
         HttpClient httpClient = HttpClient.newBuilder()
@@ -25,7 +28,7 @@ public class AiClientConfig {
         JdkClientHttpRequestFactory requestFactory =
                 new JdkClientHttpRequestFactory(httpClient);
 
-        requestFactory.setReadTimeout(Duration.ofSeconds(120));
+        requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
 
         return RestClient.builder()
                 .requestFactory(requestFactory)
