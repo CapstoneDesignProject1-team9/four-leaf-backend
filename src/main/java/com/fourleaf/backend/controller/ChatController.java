@@ -23,6 +23,9 @@ public class ChatController {
     private static final MediaType NDJSON =
             new MediaType("application", "x-ndjson", StandardCharsets.UTF_8);
 
+    /** AI 서버(ChatRequest.message)의 최대 길이와 같다. 넘으면 AI 서버가 422로 거절한다. */
+    static final int MAX_MESSAGE_LENGTH = 2000;
+
     private final AiService aiService;
 
     public ChatController(AiService aiService) {
@@ -37,11 +40,9 @@ public class ChatController {
      */
     @PostMapping
     public ResponseEntity<ChatResponse> chat(@RequestBody ChatRequest request) {
-        // 메시지 유효성 검사 (빈 메시지 방지)
-        if (request == null || request.message() == null || request.message().trim().isEmpty()) {
-            return ResponseEntity.badRequest().body(
-                    new ChatResponse("질문 메시지를 입력해주세요.")
-            );
+        String error = validate(request);
+        if (error != null) {
+            return ResponseEntity.badRequest().body(new ChatResponse(error));
         }
 
         ChatResponse response = aiService.chat(request);
@@ -61,9 +62,10 @@ public class ChatController {
      */
     @PostMapping(value = "/stream", produces = "application/x-ndjson")
     public ResponseEntity<StreamingResponseBody> chatStream(@RequestBody ChatRequest request) {
-        if (request == null || request.message() == null || request.message().trim().isEmpty()) {
-            byte[] error = AiService.errorEvent("질문 메시지를 입력해주세요.").getBytes(StandardCharsets.UTF_8);
-            return ResponseEntity.badRequest().contentType(NDJSON).body(out -> out.write(error));
+        String error = validate(request);
+        if (error != null) {
+            byte[] event = AiService.errorEvent(error).getBytes(StandardCharsets.UTF_8);
+            return ResponseEntity.badRequest().contentType(NDJSON).body(out -> out.write(event));
         }
         return ResponseEntity.ok()
                 .contentType(NDJSON)
@@ -71,5 +73,16 @@ public class ChatController {
                 // nginx가 모아 두지 않고 바로 브라우저로 보내게 한다.
                 .header("X-Accel-Buffering", "no")
                 .body(out -> aiService.streamChat(request, out));
+    }
+
+    /** 질문이 비었거나 너무 길면 학생에게 보여줄 안내를, 괜찮으면 null을 돌려준다. */
+    private static String validate(ChatRequest request) {
+        if (request == null || request.message() == null || request.message().trim().isEmpty()) {
+            return "질문 메시지를 입력해주세요.";
+        }
+        if (request.message().length() > MAX_MESSAGE_LENGTH) {
+            return "질문은 " + MAX_MESSAGE_LENGTH + "자 이내로 입력해주세요.";
+        }
+        return null;
     }
 }
