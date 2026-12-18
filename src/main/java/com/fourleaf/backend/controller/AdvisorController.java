@@ -5,7 +5,6 @@ import com.fourleaf.backend.dto.AdvisorAskResponse;
 import com.fourleaf.backend.service.AiService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -13,7 +12,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1/advisor")
-@CrossOrigin(origins = "*")
 public class AdvisorController {
 
     static final int MAX_DAYS = 124;
