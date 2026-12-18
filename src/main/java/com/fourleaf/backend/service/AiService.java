@@ -149,7 +149,8 @@ public class AiService {
      * @return 답변과 집계. AI 서비스 호출에 실패하면 null
      */
     public AdvisorAskResponse askAdvisor(AdvisorAskRequest request) {
-        log.info("AI 어드바이저 질문 전송: question='{}', days={}", request.question(), request.days());
+        // 교수자 질문에도 학생 이름 등이 들어갈 수 있어 원문 대신 길이만 남긴다.
+        log.info("AI 어드바이저 질문 전송: length={}, days={}", request.question().length(), request.days());
 
         try {
             Map<String, Object> aiRequestBody = new LinkedHashMap<>();
