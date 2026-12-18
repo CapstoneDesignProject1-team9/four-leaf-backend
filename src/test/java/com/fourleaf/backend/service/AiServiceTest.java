@@ -72,6 +72,22 @@ class AiServiceTest {
     }
 
     @Test
+    @DisplayName("참고 문서의 제목(title)을 전달하고, 없으면 null로 둔다")
+    void chat_sources_passTitle() {
+        server.expect(requestTo("http://ai/api/v1/tutor/chat"))
+                .andRespond(withSuccess(
+                        "{\"answer\":\"답\",\"sources\":["
+                                + "{\"content\":\"c\",\"source\":\"u1\",\"category\":\"notice\",\"title\":\"수강신청 안내\"},"
+                                + "{\"content\":\"c\",\"source\":\"u2\",\"category\":\"notice\"}]}",
+                        MediaType.APPLICATION_JSON));
+
+        ChatResponse response = aiService.chat(new ChatRequest("질문", null, null));
+
+        assertThat(response.sources()).extracting("title").containsExactly("수강신청 안내", null);
+        server.verify();
+    }
+
+    @Test
     @DisplayName("options가 없는 응답은 빈 목록으로 채운다")
     void chat_withoutOptions_returnsEmptyList() {
         assertThat(new ChatResponse("답").options()).isEmpty();
