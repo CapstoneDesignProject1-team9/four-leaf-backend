@@ -41,8 +41,8 @@ public class AiService {
      * @return AI 튜터 응답 DTO
      */
     public ChatResponse chat(ChatRequest request) {
-        log.info("AI 채팅 요청 전송: message='{}', sessionId='{}', courseName='{}'",
-                request.message(), request.sessionId(), request.courseName());
+        // 학생 질문 원문은 AI 서버의 chat_logs(보관 기한 있음)에만 남기고 애플리케이션 로그에는 남기지 않는다.
+        log.info("AI 채팅 요청 전송: length={}, sessionId='{}'", request.message().length(), request.sessionId());
 
         try {
             ChatResponse response = aiRestClient.post()
@@ -77,7 +77,7 @@ public class AiService {
      * @param out     브라우저로 보낼 응답 스트림
      */
     public void streamChat(ChatRequest request, OutputStream out) {
-        log.info("AI 채팅 스트림 요청 전송: message='{}', sessionId='{}'", request.message(), request.sessionId());
+        log.info("AI 채팅 스트림 요청 전송: length={}, sessionId='{}'", request.message().length(), request.sessionId());
         try {
             aiRestClient.post()
                     .uri("/api/v1/tutor/chat/stream")
