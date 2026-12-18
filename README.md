@@ -23,13 +23,13 @@
 
 ```
 Frontend (/chat, /advisor)
-      │  POST /api/v1/chat, /api/v1/advisor/ask
+      │  POST /api/v1/chat/stream (화면이 쓰는 경로), /api/v1/chat, /api/v1/advisor/ask
       ▼
 Nginx /api/ → Backend :8080
       │  Controller: 입력 검증 (빈 질문, 기간 1~124일)
       │  AiService : RestClient (연결 10초, 응답 120초)
       ▼
-AI 서버 :8000  POST /api/v1/tutor/chat, /api/v1/advisor/ask
+AI 서버 :8000  POST /api/v1/tutor/chat, /api/v1/tutor/chat/stream, /api/v1/advisor/ask
       │
       ├── Modal vLLM (답변 생성)
       └── PostgreSQL chat_logs (학생 질문 기록, AI 서버가 저장)
@@ -62,7 +62,7 @@ four-leaf-backend/
 │   │   │   ├── BackendApplication.java      # 메인 클래스
 │   │   │   ├── config/AiClientConfig.java   # AI 서버 RestClient (주소·타임아웃)
 │   │   │   ├── controller/
-│   │   │   │   ├── ChatController.java      # POST /api/v1/chat
+│   │   │   │   ├── ChatController.java      # POST /api/v1/chat, /api/v1/chat/stream
 │   │   │   │   ├── AdvisorController.java   # POST /api/v1/advisor/ask
 │   │   │   │   └── HealthController.java    # GET /api/hello
 │   │   │   ├── service/AiService.java       # AI 서버 호출, 오류를 안내 문구로 변환
@@ -119,8 +119,12 @@ CI 통과 (mvn verify)
 | Method | 경로 | 설명 |
 |--------|------|------|
 | `POST` | `/api/v1/chat` | AI 튜터. 요청 `message`, `session_id`(선택), `course_name`(선택) → 응답 `answer`, `sources`, `session_id`, `course_name`, `options`(AI가 되물을 때의 선택지) |
+| `POST` | `/api/v1/chat/stream` | AI 튜터 스트리밍. 요청은 `/api/v1/chat`과 같고, 응답은 생성되는 대로 흘러오는 NDJSON(`application/x-ndjson`)입니다. 한 줄에 이벤트 하나: `delta`(답변 조각), `done`(마지막 이벤트, 최종 `answer`·`sources`·`session_id`·`options`), `error`(실패 안내) |
 | `POST` | `/api/v1/advisor/ask` | AI 어드바이저. 요청 `question`, `days`(선택, 1~124) → 응답 답변·질문 묶음·집계 |
 | `GET` | `/api/hello` | 기본 동작 확인 |
+| `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
+
+스트리밍(`/api/v1/chat/stream`)은 응답을 모아 두지 않고 받는 대로 바로 브라우저로 전달합니다(`X-Accel-Buffering: no`). 비동기 응답은 최대 180초까지 기다리며(`spring.mvc.async.request-timeout`), 기본값 30초이면 Modal 콜드 스타트 중에 끊기기 때문입니다. 아래 표의 실패 상황은 스트림에서는 HTTP 오류 대신 `error` 이벤트 한 줄로 전달됩니다(빈 질문만 400 + `error` 이벤트).
 
 AI 서버 응답 처리:
 
@@ -129,7 +133,6 @@ AI 서버 응답 처리:
 | 빈 질문 | 400 + 안내 문구 | 400 + 안내 문구 |
 | AI 서버 503 (Modal GPU 켜지는 중) | 200 + "AI 모델을 준비하고 있어요…" | 503 + 안내 문구 |
 | 연결 실패·타임아웃 | 200 + "점검 중이거나 일시적인 장애…" | 503 + 안내 문구 |
-| `GET` | `/actuator/health` | 헬스체크 (CD 파이프라인 사용) |
 
 ---
 
